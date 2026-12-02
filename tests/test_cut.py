@@ -217,7 +217,7 @@ def test_each_country_meets_its_target(
     assert urban[4, 5] == 0  # the empty city cell is AAA's split class, not kept
 
     border = pd.read_parquet(out_dir / f"border_cells_{TP}.parquet")
-    assert border[["row", "col"]].drop_duplicates().values.tolist() == [[11, 5]]
+    assert border[["row", "col"]].drop_duplicates().to_numpy().tolist() == [[11, 5]]
     assert not border["urban"].any()
 
     raking = pd.read_parquet(

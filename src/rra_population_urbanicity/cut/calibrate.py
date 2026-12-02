@@ -175,6 +175,21 @@ def split(
     )
 
 
+def uncalibrated(
+    code: npt.NDArray[np.uint8], total: float, target: float, rule: Rule
+) -> Solution | None:
+    """The cut of a country with nothing to calibrate, or None."""
+    if np.isnan(target):
+        return Solution(np.isin(code, rule.default), "no_target")
+    if total <= 0:
+        return Solution(np.zeros(code.size, dtype=bool), "no_people")
+    if target <= EDGE:
+        return Solution(np.zeros(code.size, dtype=bool), "none_urban")
+    if target >= 1 - EDGE:
+        return Solution(np.ones(code.size, dtype=bool), "all_urban")
+    return None
+
+
 def solve(
     flat: IntArray,
     people: FloatArray,
@@ -185,14 +200,8 @@ def solve(
 ) -> Solution:
     """Which of a country's cells are urban, for its target share."""
     total = float(people.sum())
-    if np.isnan(target):
-        return Solution(np.isin(code, rule.default), "no_target")
-    if total <= 0:
-        return Solution(np.zeros(flat.size, dtype=bool), "no_people")
-    if target <= EDGE:
-        return Solution(np.zeros(flat.size, dtype=bool), "none_urban")
-    if target >= 1 - EDGE:
-        return Solution(np.ones(flat.size, dtype=bool), "all_urban")
+    if (settled := uncalibrated(code, total, target, rule)) is not None:
+        return settled
     need_total = target * total
     urban = np.zeros(flat.size, dtype=bool)
     for k in rule.order:
