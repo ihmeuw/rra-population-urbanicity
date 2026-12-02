@@ -8,8 +8,14 @@ classification's default cut, from its 2020q1 tabulation by LSAE 1578's admin
 2 units, which in the United States are the counties, against the Census's
 share. It needs only a cut, so it runs for any method.
 
-Counties are matched by state and name: LSAE's short name is the Census's
-county name. Counties either side has and the other lacks are listed.
+Counties are matched by state and name. The names are compared without their
+kind (County, Parish, Borough, Census Area, ...), without the Census's footnote
+marks, and with Saint and St., & and and, accents, spaces and punctuation made
+alike. The Census names an independent city as its county would be named
+("Richmond"), so its county code, 500 or more in the four states that have
+them, marks it as a city. Counties either side has and the other lacks are
+listed; on the Census's side they are Puerto Rico's and the island areas',
+which LSAE holds as countries of their own.
 
 Written under classifications/<version>/validation/us_census/:
 - by_county.parquet: state, county, the Census's people and urban share, and
@@ -18,6 +24,8 @@ Written under classifications/<version>/validation/us_census/:
   the counties come, weighted by the Census's people.
 """
 
+import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +49,19 @@ COUNTRY = "USA"
 BANDS = (5, 10, 20)
 LARGE_COUNTY = 250_000
 LARGEST_GAPS = 10
+# Maryland, Missouri, Nevada and Virginia, whose independent cities have
+# county codes from 500 up.
+CITY_STATES = {24, 29, 32, 51}
+FIRST_CITY_CODE = 500
+KINDS = r" (county|parish|city and borough|borough|census area|municipality)$"
+
+
+def name_key(name: str) -> str:
+    """A county's name reduced to what the Census and LSAE write alike."""
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    plain = re.sub(KINDS, "", plain.replace("*", "").strip().lower())
+    plain = re.sub(r"\bsainte\b", "ste", re.sub(r"\bsaint\b", "st", plain))
+    return re.sub(r"[^a-z]", "", plain.replace("&", "and"))
 
 
 def census_counties(path: Path) -> pd.DataFrame:
@@ -48,12 +69,20 @@ def census_counties(path: Path) -> pd.DataFrame:
     table = pd.read_excel(
         path,
         sheet_name="2020_UA_COUNTY",
-        usecols=["STATE_NAME", "COUNTY_NAME", "POP_COU", "POP_URB"],
+        usecols=["STATE", "COUNTY", "STATE_NAME", "COUNTY_NAME", "POP_COU", "POP_URB"],
     )
+    name = table["COUNTY_NAME"].str.replace("*", "").str.strip()
+    is_city = (
+        table["STATE"].isin(CITY_STATES)
+        & (table["COUNTY"] >= FIRST_CITY_CODE)
+        & ~name.str.lower().str.endswith(" city")
+    )
+    name = name.where(~is_city, name + " city")
     return pd.DataFrame(
         {
             "state": table["STATE_NAME"],
-            "county": table["COUNTY_NAME"],
+            "key": name.map(name_key),
+            "county": name,
             "census_population": table["POP_COU"].astype(float),
             "census_urban": table["POP_URB"].astype(float),
         }
@@ -70,7 +99,6 @@ def our_counties(
             "location_id",
             "parent_id",
             "location_name",
-            "location_name_short",
             "ihme_loc_id",
             "most_detailed",
         ],
@@ -97,7 +125,8 @@ def our_counties(
     return pd.DataFrame(
         {
             "state": counties["parent_id"].map(states).to_numpy(),
-            "county": counties["location_name_short"].to_numpy(),
+            "key": counties["location_name"].map(name_key).to_numpy(),
+            "lsae_name": counties["location_name"].to_numpy(),
             "location_id": counties["location_id"].to_numpy(),
             "population": people.reindex(
                 counties["location_id"], fill_value=0.0
@@ -167,7 +196,8 @@ def compare(data: UrbanicityData, version: str) -> dict[str, Any]:
     scheme = ClassScheme.from_yaml(root / "scheme.yaml")
     census = census_counties(us_census.county_table_path(data))
     ours = our_counties(data, version, scheme)
-    table = census.merge(ours, on=["state", "county"], how="outer")
+    table = census.merge(ours, on=["state", "key"], how="outer")
+    table["county"] = table["county"].fillna(table["lsae_name"])
     table["census_urban_share"] = table["census_urban"] / table["census_population"]
     table["urban_share"] = table["urban"] / table["population"]
     out_dir = root / "validation" / "us_census"
