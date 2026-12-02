@@ -1,0 +1,17 @@
+# Each country's urban share meets its national-definition share in WUP 2025,
+# for 1 January of the year. Below the class where the target falls, the
+# split class's cells are ranked by people over land in the 3 x 3 cells around
+# each, and kept from the top. A piece of kept cells, with the urban cells it
+# touches, needs at least the split class's own DEGURBA minimum of people;
+# a suburban cell's is its urban cluster's. The low density classes have none.
+name: national_definitions
+kind: calibrated
+target: wup2025_national_definitions
+countries: raking_gbd_2023
+neighbourhood: 3
+minimum:
+  urban_centre: 50000
+  dense_urban_cluster: 5000
+  semi_dense_urban_cluster: 2500
+  suburban: 5000
+  rural_cluster: 500

@@ -2,12 +2,13 @@
 
 For each time point of a classification, from its tabulation by LSAE 1578's
 admin 2 units, every admin 2 unit with its people, its urban and rural people
-under the scheme's default cut, and its urban share. Units with no people
-have zeros and no share. Units for which RT's poverty rates have no row are
-flagged, not dropped. People in cells the classification gives no class are
-counted in a unit's people and in neither of its parts.
+under a cut, and its urban share. Units with no people have zeros and no
+share. Units for which RT's poverty rates have no row are flagged, not
+dropped. People in cells the classification gives no class are counted in a
+unit's people and in neither of its parts.
 
-Written to classifications/<version>/deliverables/ as CSV and parquet.
+Written as CSV and parquet to deliverables/, in the classification's directory
+under the default cut and in the cut's under any other.
 """
 
 from pathlib import Path
@@ -19,7 +20,7 @@ from rra_tools.shell_tools import mkdir
 
 from rra_population_urbanicity import admin
 from rra_population_urbanicity import constants as puc
-from rra_population_urbanicity.classifiers.base import ClassScheme
+from rra_population_urbanicity.cut import cuts
 from rra_population_urbanicity.data import UrbanicityData
 from rra_population_urbanicity.specification import ClassificationSpecification
 
@@ -37,32 +38,20 @@ def units(version: admin.ShapesVersion) -> pd.DataFrame:
     return detailed.drop(columns="most_detailed").reset_index(drop=True)
 
 
-def deliverable(data: UrbanicityData, version: str) -> pd.DataFrame:
+def deliverable(
+    data: UrbanicityData, version: str, cut: str = cuts.DEFAULT
+) -> pd.DataFrame:
     root = data.classification_root(version)
     spec = ClassificationSpecification.from_yaml(root / "specification.yaml")
-    scheme = ClassScheme.from_yaml(root / "scheme.yaml")
-    urban = [scheme.code(key) for key in scheme.default_cut]
-    classified = [c.code for c in scheme.classes]
     all_units = units(admin.SHAPES[SHAPES])
     rated = set(pd.read_csv(puc.RT_RATES_PATH, usecols=["location_id"])["location_id"])
 
     frames = []
     for tp in spec.time_points:
-        by_class = pd.read_parquet(root / "tabulations" / SHAPES / f"{tp}.parquet")
-        by_class = by_class[by_class["location_id"] != admin.NO_UNIT]
-        people = by_class.groupby("location_id")["population"].sum()
-        in_urban = by_class["class_code"].isin(urban)
-        in_rural = by_class["class_code"].isin(classified) & ~in_urban
-        frame = all_units.assign(
-            time_point=tp,
-            population=all_units["location_id"].map(people).fillna(0.0),
-            urban_population=all_units["location_id"]
-            .map(by_class[in_urban].groupby("location_id")["population"].sum())
-            .fillna(0.0),
-            rural_population=all_units["location_id"]
-            .map(by_class[in_rural].groupby("location_id")["population"].sum())
-            .fillna(0.0),
-        )
+        people = cuts.by_unit(data, version, cut, SHAPES, tp).set_index("location_id")
+        frame = all_units.assign(time_point=tp)
+        for column in cuts.COLUMNS[1:]:
+            frame[column] = frame["location_id"].map(people[column]).fillna(0.0)
         frame["urban_share"] = frame["urban_population"] / frame["population"].where(
             frame["population"] > 0
         )
@@ -71,9 +60,9 @@ def deliverable(data: UrbanicityData, version: str) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
-def run(data: UrbanicityData, version: str) -> Path:
-    table = deliverable(data, version)
-    out_dir = data.classification_root(version) / "deliverables"
+def run(data: UrbanicityData, version: str, cut: str = cuts.DEFAULT) -> Path:
+    table = deliverable(data, version, cut)
+    out_dir = cuts.output_root(data, version, cut) / "deliverables"
     mkdir(out_dir, parents=True, exist_ok=True)
     table.to_parquet(out_dir / f"{NAME}.parquet", index=False)
     table.to_csv(out_dir / f"{NAME}.csv", index=False)
@@ -82,7 +71,10 @@ def run(data: UrbanicityData, version: str) -> Path:
 
 @click.command()
 @click.argument("version")
+@click.option(
+    "--cut", default=cuts.DEFAULT, show_default=True, help="The cut to apply."
+)
 @with_output_directory(puc.URBANICITY_ROOT)
-def deliverable_run(version: str, output_dir: str) -> None:
+def deliverable_run(version: str, cut: str, output_dir: str) -> None:
     """Write the urban and rural people of each LSAE admin 2, for RT."""
-    print(f"Done: {run(UrbanicityData(output_dir), version)}")
+    print(f"Done: {run(UrbanicityData(output_dir), version, cut)}")

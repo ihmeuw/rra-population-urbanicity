@@ -3,9 +3,9 @@
 The 2020 Census counted people inside and outside its urban areas, county by
 county. Its definition is national: territory built up from census blocks of
 enough housing units or impervious surface, in areas of at least 2,000 housing
-units or 5,000 people. This diagnostic sets each county's urban share under the
-classification's default cut, from its 2020q1 tabulation by LSAE 1578's admin
-2 units, which in the United States are the counties, against the Census's
+units or 5,000 people. This diagnostic sets each county's urban share under a
+cut of the classification, from its 2020q1 tabulation by LSAE 1578's admin 2
+units, which in the United States are the counties, against the Census's
 share. It needs only a cut, so it runs for any method.
 
 Counties are matched by state and name. The names are compared without their
@@ -17,7 +17,8 @@ them, marks it as a city. Counties either side has and the other lacks are
 listed; on the Census's side they are Puerto Rico's and the island areas',
 which LSAE holds as countries of their own.
 
-Written under classifications/<version>/validation/us_census/:
+Written under validation/us_census/, in the classification's directory under
+the default cut and in the cut's under any other:
 - by_county.parquet: state, county, the Census's people and urban share, and
   the classification's;
 - summary.yaml: the national and state urban shares under both, and how close
@@ -38,7 +39,7 @@ from rra_tools.shell_tools import mkdir
 
 from rra_population_urbanicity import admin
 from rra_population_urbanicity import constants as puc
-from rra_population_urbanicity.classifiers.base import ClassScheme
+from rra_population_urbanicity.cut import cuts
 from rra_population_urbanicity.data import UrbanicityData
 from rra_population_urbanicity.reference import us_census
 
@@ -89,10 +90,8 @@ def census_counties(path: Path) -> pd.DataFrame:
     )
 
 
-def our_counties(
-    data: UrbanicityData, version: str, scheme: ClassScheme
-) -> pd.DataFrame:
-    """The classification's people and urban people by US county."""
+def our_counties(data: UrbanicityData, version: str, cut: str) -> pd.DataFrame:
+    """The classification's people and urban people by US county, under a cut."""
     hierarchy = pd.read_parquet(
         admin.SHAPES[SHAPES].hierarchy_path,
         columns=[
@@ -108,32 +107,18 @@ def our_counties(
         (hierarchy["most_detailed"] == 1)
         & hierarchy["ihme_loc_id"].str.startswith(f"{COUNTRY}_")
     ]
-    path = (
-        data.classification_root(version)
-        / "tabulations"
-        / SHAPES
-        / f"{TIME_POINT}.parquet"
+    table = cuts.by_unit(data, version, cut, SHAPES, TIME_POINT).set_index(
+        "location_id"
     )
-    table = pd.read_parquet(path)
-    urban = [scheme.code(key) for key in scheme.default_cut]
-    people = table.groupby("location_id")["population"].sum()
-    urban_people = (
-        table[table["class_code"].isin(urban)]
-        .groupby("location_id")["population"]
-        .sum()
-    )
+    ids = counties["location_id"]
     return pd.DataFrame(
         {
             "state": counties["parent_id"].map(states).to_numpy(),
             "key": counties["location_name"].map(name_key).to_numpy(),
             "lsae_name": counties["location_name"].to_numpy(),
-            "location_id": counties["location_id"].to_numpy(),
-            "population": people.reindex(
-                counties["location_id"], fill_value=0.0
-            ).to_numpy(),
-            "urban": urban_people.reindex(
-                counties["location_id"], fill_value=0.0
-            ).to_numpy(),
+            "location_id": ids.to_numpy(),
+            "population": table["population"].reindex(ids, fill_value=0.0).to_numpy(),
+            "urban": table["urban_population"].reindex(ids, fill_value=0.0).to_numpy(),
         }
     )
 
@@ -191,29 +176,37 @@ def summarise(table: pd.DataFrame) -> dict[str, Any]:
     }
 
 
-def compare(data: UrbanicityData, version: str) -> dict[str, Any]:
-    root = data.classification_root(version)
-    scheme = ClassScheme.from_yaml(root / "scheme.yaml")
+def compare(
+    data: UrbanicityData, version: str, cut: str = cuts.DEFAULT
+) -> dict[str, Any]:
     census = census_counties(us_census.county_table_path(data))
-    ours = our_counties(data, version, scheme)
+    ours = our_counties(data, version, cut)
     table = census.merge(ours, on=["state", "key"], how="outer")
     table["county"] = table["county"].fillna(table["lsae_name"])
     table["census_urban_share"] = table["census_urban"] / table["census_population"]
     table["urban_share"] = table["urban"] / table["population"]
-    out_dir = root / "validation" / "us_census"
+    out_dir = cuts.output_root(data, version, cut) / "validation" / "us_census"
     mkdir(out_dir, parents=True, exist_ok=True)
     table.to_parquet(out_dir / "by_county.parquet", index=False)
-    summary = {"version": version, "time_point": TIME_POINT, **summarise(table)}
+    summary = {
+        "version": version,
+        "cut": cut,
+        "time_point": TIME_POINT,
+        **summarise(table),
+    }
     (out_dir / "summary.yaml").write_text(yaml.safe_dump(summary, sort_keys=False))
     return summary
 
 
 @click.command()
 @click.argument("version")
+@click.option(
+    "--cut", default=cuts.DEFAULT, show_default=True, help="The cut to apply."
+)
 @with_output_directory(puc.URBANICITY_ROOT)
-def validate_us_census(version: str, output_dir: str) -> None:
+def validate_us_census(version: str, cut: str, output_dir: str) -> None:
     """Compare a classification's US county urban shares with the 2020 Census."""
-    summary = compare(UrbanicityData(output_dir), version)
+    summary = compare(UrbanicityData(output_dir), version, cut)
     national = summary["national_urban_share"]
     gap = summary["county_gap_points"]
     print(

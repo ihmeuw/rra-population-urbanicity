@@ -1,0 +1,4 @@
+# Only the urban centres are urban.
+name: cities_only
+kind: fixed
+urban: [urban_centre]

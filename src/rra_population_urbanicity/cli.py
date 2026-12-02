@@ -1,6 +1,13 @@
 import click
 
-from rra_population_urbanicity import classify, inputs, reference, tabulate, validate
+from rra_population_urbanicity import (
+    classify,
+    cut,
+    inputs,
+    reference,
+    tabulate,
+    validate,
+)
 
 
 @click.group()
@@ -15,7 +22,7 @@ def putask() -> None:
 
 # Each stage module registers its workflow commands in RUNNERS and its
 # individual tasks in TASK_RUNNERS. A stage may have only one of the two.
-for module in [reference, inputs, classify, tabulate, validate]:
+for module in [reference, inputs, classify, tabulate, cut, validate]:
     stage_name = module.__name__.split(".")[-1]
     for parent, commands in (
         (purun, getattr(module, "RUNNERS", {})),
