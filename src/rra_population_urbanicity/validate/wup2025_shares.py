@@ -118,7 +118,10 @@ def tabulate(
 def wup_tables(data: UrbanicityData, year: int) -> tuple[pd.DataFrame, pd.Series]:
     """WUP's people by country and level-2 class, and its national urban shares."""
     level2 = pd.read_csv(
-        wup.wup_path(data, "level2"), encoding="utf-8-sig", dtype={"ISO3_Code": str}
+        wup.wup_path(data, "level2"),
+        encoding="utf-8-sig",
+        dtype={"ISO3_Code": str},
+        low_memory=False,
     )
     level2 = level2[
         (level2["LocTypeName"] == "Country/Area")
@@ -138,6 +141,7 @@ def wup_tables(data: UrbanicityData, year: int) -> tuple[pd.DataFrame, pd.Series
     national = pd.read_csv(
         wup.wup_path(data, "national_definitions"),
         encoding="utf-8-sig",
+        low_memory=False,
         dtype={"ISO3_Code": str},
     )
     national = national[
