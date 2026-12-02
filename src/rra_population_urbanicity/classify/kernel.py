@@ -61,8 +61,8 @@ from rra_population_urbanicity.tabulate.population import read_units
 # The sets of units each run tabulates by.
 UNIT_SETS = ("lsae_1578_a2", "raking_gbd_2023")
 CONCURRENCY_LIMIT = 400
-# A populated block peaked at 6.1 GB in profiling (Bangladesh, 9 blocks).
-TASK_RESOURCES = {**AGGREGATE_RESOURCES, "memory": "10G"}
+# The aggregation's 8 GB: the largest task of the global run took 5.8 GB.
+TASK_RESOURCES = AGGREGATE_RESOURCES
 EARTH_RADIUS_M = 6_378_137.0
 PIXEL_AREA_KM2 = (blocks.PIXEL_SIZE / 1000) ** 2
 CODES = [c.code for c in BINARY.classes]
