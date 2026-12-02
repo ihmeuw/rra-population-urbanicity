@@ -166,7 +166,13 @@ def split(
     dropped_people = float(people[ranked[:n]][~ok].sum())
     threshold = float(rank[ranked[n - 1]]) if n else float("inf")
     pieces_kept = int(valid[with_candidates].sum())
-    return kept, threshold, pieces_kept, with_candidates.size - pieces_kept, dropped_people
+    return (
+        kept,
+        threshold,
+        pieces_kept,
+        with_candidates.size - pieces_kept,
+        dropped_people,
+    )
 
 
 def solve(

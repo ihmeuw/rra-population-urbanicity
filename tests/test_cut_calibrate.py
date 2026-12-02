@@ -49,7 +49,11 @@ def test_urban_centres_are_split_and_small_pieces_dropped() -> None:
     # Keeping three cells makes the first city's piece of 60,000; the second
     # city's cell is a piece of 20,000, under the minimum, and dropped.
     assert result.urban.tolist() == [True, True, False, False, False, False]
-    assert (result.status, result.split_class, result.threshold) == ("calibrated", UC, 2900)
+    assert (result.status, result.split_class, result.threshold) == (
+        "calibrated",
+        UC,
+        2900,
+    )
     assert (result.pieces_kept, result.pieces_dropped) == (1, 1)
     assert result.people_dropped == 20_000
 
@@ -107,7 +111,11 @@ def test_the_closer_side_of_the_target_is_kept() -> None:
     # dropped by the minimum.
     under = calibrate.solve(flat, people, code, rank, 0.03, RULE)
     assert under.urban.tolist() == [False, False, False]
-    assert (under.threshold, under.pieces_dropped, under.people_dropped) == (2000, 1, 4000)
+    assert (under.threshold, under.pieces_dropped, under.people_dropped) == (
+        2000,
+        1,
+        4000,
+    )
 
 
 def test_a_class_with_no_minimum_keeps_the_closest_number_of_cells() -> None:

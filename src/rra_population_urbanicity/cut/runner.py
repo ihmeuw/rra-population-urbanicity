@@ -69,7 +69,10 @@ type FloatArray = npt.NDArray[np.float64]
 
 
 def rule_for(
-    cut: CalibratedCut, spec: ClassificationSpecification, scheme: ClassScheme, width: int
+    cut: CalibratedCut,
+    spec: ClassificationSpecification,
+    scheme: ClassScheme,
+    width: int,
 ) -> calibrate.Rule:
     """The calibration's rule: the scheme's order, the minimums and contiguities."""
     params = spec.degurba_parameters
@@ -174,11 +177,17 @@ def country_cells(
     )
     flat = np.flatnonzero(np.isin(codes, clustered).ravel())
     owner = countries.ravel()[flat].astype(np.int64)
-    known = (peopled["flat"].to_numpy() << COUNTRY_BITS) + peopled["country_id"].to_numpy()
+    known = (peopled["flat"].to_numpy() << COUNTRY_BITS) + peopled[
+        "country_id"
+    ].to_numpy()
     new = (owner != admin.NO_UNIT) & ~np.isin((flat << COUNTRY_BITS) + owner, known)
-    empty = pd.DataFrame({"flat": flat[new], "country_id": owner[new], "population": 0.0})
+    empty = pd.DataFrame(
+        {"flat": flat[new], "country_id": owner[new], "population": 0.0}
+    )
     cells = pd.concat([peopled, empty], ignore_index=True)
-    return cells.sort_values(["country_id", "flat"], kind="stable").reset_index(drop=True)
+    return cells.sort_values(["country_id", "flat"], kind="stable").reset_index(
+        drop=True
+    )
 
 
 def solve_countries(
@@ -306,12 +315,17 @@ def lsae_countries() -> pd.Series:
     raking = admin.SHAPES[COUNTRIES]
     by_iso3 = raking.ihme_loc_ids().reindex(raking.country_ids())
     raking_of = pd.Series(by_iso3.index, index=by_iso3.to_numpy())
+    # A code several places share, such as the placeholder ZZZ, names none.
+    raking_of = raking_of[~raking_of.index.duplicated(keep=False)]
     parents = admin.unit_parents(lsae).set_index("location_id")["country_id"]
     return parents.map(lsae.ihme_loc_ids()).map(raking_of)
 
 
 def write_raster(
-    path: Path, values: npt.NDArray[np.uint8], spec: ClassificationSpecification, window: Window
+    path: Path,
+    values: npt.NDArray[np.uint8],
+    spec: ClassificationSpecification,
+    window: Window,
 ) -> None:
     profile = classify_runner.raster_profile(values, spec.grid, window, NODATA)
     with rasterio.open(path, "w", **profile) as dst:
@@ -345,7 +359,9 @@ def calibrate_time_point(
     out_dir = cuts.cut_root(data, version, cut.name)
     mkdir(out_dir, parents=True, exist_ok=True)
     table.to_parquet(out_dir / f"countries_{time_point}.parquet", index=False)
-    raster = category_raster(cells, urban, codes, window_countries, whole, scheme.nodata)
+    raster = category_raster(
+        cells, urban, codes, window_countries, whole, scheme.nodata
+    )
     write_raster(out_dir / f"urban_{time_point}.tif", raster, spec, window)
     shared = cells["flat"].duplicated(keep=False).to_numpy()
     border = cells[shared].assign(urban=urban[shared])
@@ -385,9 +401,9 @@ def calibrate_time_point(
                 result["urban_population"].sum() / result["population"].sum()
             ),
         }
-        if abs(totals[shapes]["people"] - float(rows["population"].sum())) > TOLERANCE * max(
-            float(rows["population"].sum()), 1.0
-        ):
+        if abs(
+            totals[shapes]["people"] - float(rows["population"].sum())
+        ) > TOLERANCE * max(float(rows["population"].sum()), 1.0):
             msg = f"The {shapes} tabulation at {time_point} lost people."
             raise ValueError(msg)
     calibrated = table[table["status"].isin(["calibrated", "short"])]
@@ -431,7 +447,9 @@ def run(
     manifest: dict[str, Any] = {"version": version, "cut": cut.name, "time_points": {}}
     if isinstance(cut, CalibratedCut):
         if not scheme.ordered:
-            msg = f"The {scheme.name} scheme is not ordered, so it cannot be calibrated."
+            msg = (
+                f"The {scheme.name} scheme is not ordered, so it cannot be calibrated."
+            )
             raise ValueError(msg)
         countries = country_raster(spec.grid)
         for time_point in time_points or spec.time_points:
@@ -440,7 +458,10 @@ def run(
             )
         path = out_dir / "manifest.yaml"
         stored = yaml.safe_load(path.read_text()) if path.exists() else {}
-        manifest["time_points"] = {**stored.get("time_points", {}), **manifest["time_points"]}
+        manifest["time_points"] = {
+            **stored.get("time_points", {}),
+            **manifest["time_points"],
+        }
         path.write_text(yaml.safe_dump(manifest, sort_keys=False))
     return manifest
 

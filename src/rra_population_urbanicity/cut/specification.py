@@ -27,6 +27,7 @@ from pydantic import (
     field_validator,
 )
 
+
 class _Cut(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -69,7 +70,9 @@ class CalibratedCut(_Cut):
 type Cut = FixedCut | CalibratedCut
 
 
-class _AnyCut(RootModel[Annotated[FixedCut | CalibratedCut, Field(discriminator="kind")]]):
+class _AnyCut(
+    RootModel[Annotated[FixedCut | CalibratedCut, Field(discriminator="kind")]]
+):
     pass
 
 

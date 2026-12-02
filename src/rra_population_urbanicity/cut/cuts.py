@@ -38,7 +38,9 @@ def output_root(data: UrbanicityData, version: str, name: str) -> Path:
 def read(data: UrbanicityData, version: str, name: str) -> Cut:
     """A classification's cut by name. The default cut is the scheme's own."""
     if name == DEFAULT:
-        scheme = ClassScheme.from_yaml(data.classification_root(version) / "scheme.yaml")
+        scheme = ClassScheme.from_yaml(
+            data.classification_root(version) / "scheme.yaml"
+        )
         return FixedCut(
             name=DEFAULT, kind="fixed", urban=scheme.default_cut, classification=version
         )
@@ -59,7 +61,12 @@ def by_unit(
     """
     cut = read(data, version, name)
     if isinstance(cut, CalibratedCut):
-        path = cut_root(data, version, name) / "tabulations" / shapes / f"{time_point}.parquet"
+        path = (
+            cut_root(data, version, name)
+            / "tabulations"
+            / shapes
+            / f"{time_point}.parquet"
+        )
         return pd.read_parquet(path)[COLUMNS]
     root = data.classification_root(version)
     scheme = ClassScheme.from_yaml(root / "scheme.yaml")

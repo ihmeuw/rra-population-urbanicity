@@ -76,11 +76,15 @@ class FakeShapes:
         return self._countries
 
 
-RAKING = FakeShapes({AAA: "AAA", BBB: "BBB", CCC: "CCC"}, [AAA, BBB, CCC])
-LSAE = FakeShapes({1: "AAA", 2: "BBB", 3: "CCC", 4: "XKX"}, [1, 2, 3, 4])
+# Two of the raking set's places share the placeholder code ZZZ.
+RAKING = FakeShapes(
+    {AAA: "AAA", BBB: "BBB", CCC: "CCC", 401: "ZZZ", 402: "ZZZ"},
+    [AAA, BBB, CCC, 401, 402],
+)
+LSAE = FakeShapes({1: "AAA", 2: "BBB", 3: "CCC", 4: "XKX", 5: "ZZZ"}, [1, 2, 3, 4, 5])
 PARENTS = {
     id(RAKING): {11: AAA, 21: BBB, 31: CCC},
-    id(LSAE): {1011: 1, 2021: 2, 3031: 3, 4041: 4},
+    id(LSAE): {1011: 1, 2021: 2, 3031: 3, 4041: 4, 5051: 5},
 }
 
 
@@ -188,7 +192,11 @@ def test_each_country_meets_its_target(
     # AAA keeps 7 of its city's cells, 70,000 people, at a threshold of 2,700;
     # the lone cell of 20,000 is a piece under the minimum and is dropped.
     aaa = table.loc["AAA"]
-    assert (aaa["status"], aaa["split_class"], aaa["threshold"]) == ("calibrated", UC, 2700)
+    assert (aaa["status"], aaa["split_class"], aaa["threshold"]) == (
+        "calibrated",
+        UC,
+        2700,
+    )
     assert (aaa["pieces_kept"], aaa["pieces_dropped"]) == (1, 1)
     assert aaa["people_dropped"] == 20_000
     assert aaa["urban_share"] == pytest.approx(70 / 141)
@@ -212,7 +220,9 @@ def test_each_country_meets_its_target(
     assert border[["row", "col"]].drop_duplicates().values.tolist() == [[11, 5]]
     assert not border["urban"].any()
 
-    raking = pd.read_parquet(out_dir / "tabulations" / cut_runner.COUNTRIES / f"{TP}.parquet")
+    raking = pd.read_parquet(
+        out_dir / "tabulations" / cut_runner.COUNTRIES / f"{TP}.parquet"
+    )
     by_unit = raking.set_index("location_id")
     assert by_unit.loc[11].tolist() == [141_000, 70_000, 71_000]
     assert by_unit.loc[21].tolist() == [21_000, 8_000, 13_000]
@@ -335,6 +345,7 @@ def test_targets_and_lsae_countries_come_by_iso3(
     assert countries[1011] == AAA
     assert countries[3031] == CCC
     assert np.isnan(countries[4041])  # XKX is in Serbia in the raking set
+    assert np.isnan(countries[5051])  # ZZZ names no one place
 
 
 def test_the_country_raster_is_the_raking_units_nearest(
