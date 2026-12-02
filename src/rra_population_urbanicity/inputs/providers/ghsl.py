@@ -117,7 +117,8 @@ def sample_land_100m(
     raster's pixels read row by row are. One window for a whole block of the
     model grid would not do: near the poles, far from the central meridian,
     a block is a long slanting sliver of Mollweide, and its bounding window
-    billions of cells. A missing cell has no land, as at 1 km.
+    billions of cells. A missing cell has no land, as at 1 km, and so has a
+    point beyond the grid, such as one past the top of the model grid.
     """
     raster = GhslRaster(
         product="LAND", release="R2022A", epoch=GHS_LAND_EPOCH, resolution=100
@@ -125,7 +126,23 @@ def sample_land_100m(
     root = data.reference_root("ghsl", raster.product_dir, raster.release_dir)
     path = root / f"{raster.stem}.tif"
     check_on_grid(path, MOLL_100M)
-    rows, cols = MOLL_100M.cell_index(x.ravel(), y.ravel())
+    flat_x, flat_y = x.ravel(), y.ravel()
+    with np.errstate(invalid="ignore"):
+        inside = (
+            (flat_x >= MOLL_100M.x_min)
+            & (flat_x < MOLL_100M.x_min + MOLL_100M.n_cols * MOLL_100M.cell_size)
+            & (flat_y <= MOLL_100M.y_max)
+            & (flat_y > MOLL_100M.y_max - MOLL_100M.n_rows * MOLL_100M.cell_size)
+        )
+    land = np.zeros(flat_x.size, dtype=np.float32)
+    land[inside] = read_runs(
+        path, *MOLL_100M.cell_index(flat_x[inside], flat_y[inside])
+    )
+    return land.reshape(x.shape)
+
+
+def read_runs(path: Path, rows: IntArray, cols: IntArray) -> Float32Array:
+    """The land share of each cell, read in runs of consecutive cells."""
     result = np.empty(rows.size, dtype=np.float32)
     half = MOLL_100M.n_cols // 2
     for start in range(0, rows.size, SAMPLE_RUN_POINTS):
@@ -139,7 +156,7 @@ def sample_land_100m(
                 result[run][part] = read_cells(path, run_rows[part], run_cols[part])
         else:
             result[run] = read_cells(path, run_rows, run_cols)
-    return result.reshape(x.shape)
+    return result
 
 
 def read_cells(path: Path, rows: IntArray, cols: IntArray) -> Float32Array:

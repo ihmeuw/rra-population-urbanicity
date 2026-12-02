@@ -307,3 +307,26 @@ def classify_run(specification: Path, region: str | None, output_dir: str) -> No
     """Run a classification specification and write it as a new version."""
     spec = ClassificationSpecification.from_yaml(specification)
     print(run(spec, UrbanicityData(output_dir), region))
+
+
+@click.command()
+@click.argument("version")
+@click.option(
+    "--region",
+    type=click.Choice(sorted(puc.REGIONS)),
+    help="The region the run was limited to, if it was.",
+)
+@with_output_directory(puc.URBANICITY_ROOT)
+def classify_resume(version: str, region: str | None, output_dir: str) -> None:
+    """Complete a pixel method's run whose blocks did not all finish."""
+    data = UrbanicityData(output_dir)
+    root = data.classification_root(version)
+    spec = ClassificationSpecification.from_yaml(root / "specification.yaml")
+    if not isinstance(spec.method, KernelDensityMethod):
+        msg = f"{version} is a {spec.method.name} run, which has no blocks to resume."
+        raise click.UsageError(msg)
+    if (root / "manifest.yaml").exists():
+        msg = f"{version} is complete."
+        raise click.UsageError(msg)
+    kernel.complete(data, version, region)
+    print(version)

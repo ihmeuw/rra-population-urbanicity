@@ -12,7 +12,7 @@ from rra_tools import jobmon
 from rra_population_urbanicity import constants as puc
 from rra_population_urbanicity.classifiers.kernel_density.scheme import RURAL, URBAN
 from rra_population_urbanicity.classify import kernel, runner
-from rra_population_urbanicity.cli import putask
+from rra_population_urbanicity.cli import purun, putask
 from rra_population_urbanicity.data import UrbanicityData
 from rra_population_urbanicity.inputs import blocks
 from rra_population_urbanicity.inputs.providers import ghsl, populace
@@ -157,6 +157,14 @@ def test_land_is_read_at_each_pixel(
     np.testing.assert_allclose(shares[:, :7], 1.0)
     np.testing.assert_allclose(shares[:, 7:], 0.25)
 
+    # Pixels beyond GHS-LAND's grid, west of x = -6,000 m in Mollweide, have no
+    # land. Near the equator a Mollweide x is 0.90 of the equal-area one, so
+    # the edge falls between the pixels centred at -6,700 m and -6,660 m.
+    beyond = kernel.read_land(data, Window(-200, 0, 4, 2))
+    assert (beyond == 0).all()
+    edge = kernel.read_land(data, Window(-166, 0, 4, 1))
+    np.testing.assert_allclose(edge, [[0.0, 0.0, 1.0, 1.0]])
+
 
 def test_the_vrt_holds_a_time_points_tiles() -> None:
     source = PopulaceSource(
@@ -167,3 +175,58 @@ def test_the_vrt_holds_a_time_points_tiles() -> None:
         "/model/modeling/40m/models/2026_10_02.001/compiled_predictions"
         "/population/2023q1/index.vrt"
     )
+
+
+def test_a_run_whose_blocks_failed_can_be_resumed(
+    kernel_world: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = UrbanicityData(kernel_world)
+    finished = jobmon.run_parallel
+
+    def one_block_fails(**kwargs: Any) -> str:
+        for key in kwargs["node_args"]["block-key"]:
+            if key != "B-0001X-0000Y":
+                kernel.run_block(data, kwargs["task_args"]["version"], key)
+        return "E"
+
+    monkeypatch.setattr(jobmon, "run_parallel", one_block_fails)
+    with pytest.raises(RuntimeError, match="1 blocks failed, such as B-0001X-0000Y"):
+        runner.run(kernel_spec(), data, None)
+    version = sorted(p.name for p in data.classifications_root.iterdir())[-1]
+    assert not (data.classification_root(version) / "manifest.yaml").exists()
+
+    # Only the failed block runs again.
+    rerun: list[str] = []
+
+    def record(**kwargs: Any) -> str:
+        rerun.extend(kwargs["node_args"]["block-key"])
+        return finished(**kwargs)
+
+    monkeypatch.setattr(jobmon, "run_parallel", record)
+    result = CliRunner().invoke(
+        purun, ["classify", "resume", version, "-o", str(kernel_world)]
+    )
+    assert result.exit_code == 0, result.output
+    assert rerun == ["B-0001X-0000Y"]
+    table = read_tabulation(kernel_world, version, "units_a", "2020q1")
+    assert table[(11, URBAN)] == 21.0
+
+    # A complete run is not resumed.
+    again = CliRunner().invoke(
+        purun, ["classify", "resume", version, "-o", str(kernel_world)]
+    )
+    assert again.exit_code == 2
+    assert "is complete" in again.output
+
+
+def test_only_a_pixel_method_is_resumed(kernel_world: Path) -> None:
+    data = UrbanicityData(kernel_world)
+    version = runner.reserve_version(data.classifications_root)
+    ClassificationSpecification.model_validate(ghsl_spec()).to_yaml(
+        data.classification_root(version) / "specification.yaml"
+    )
+    result = CliRunner().invoke(
+        purun, ["classify", "resume", version, "-o", str(kernel_world)]
+    )
+    assert result.exit_code == 2
+    assert "degurba_r2023a run, which has no blocks" in result.output

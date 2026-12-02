@@ -117,7 +117,11 @@ def read_population(
 
 
 def read_land(data: UrbanicityData, window: Window) -> FloatArray:
-    """GHS-LAND's land share at each pixel of a window of the model grid."""
+    """GHS-LAND's land share at each pixel of a window of the model grid.
+
+    Pixels whose centres are beyond GHS-LAND's grid, such as the margin of a
+    block at the top of the model grid, have no land, as a missing cell does.
+    """
     transform = blocks.MODEL_TRANSFORM @ Affine.translation(
         window.col_off, window.row_off
     )
@@ -272,25 +276,42 @@ def run(
     root = data.classification_root(version)
     spec.model_copy(update={"version": version}).to_yaml(root / "specification.yaml")
     BINARY.to_yaml(root / "scheme.yaml")
+    complete(data, version, region)
+
+
+def complete(data: UrbanicityData, version: str, region: str | None) -> None:
+    """Classify a run's blocks that are not yet done, then add them all up.
+
+    A block is done once its totals are written, after its rows. A run whose
+    blocks failed can be completed again once the cause is fixed.
+    """
+    root = data.classification_root(version)
     selected = (
         blocks.all_blocks()
         if region is None
         else blocks_for_bounds(*puc.REGIONS[region])
     )
     keys = [block.key for block in selected]
-    if region is None:
+    to_do = [key for key in keys if not is_done(root, key)]
+    if region is None and to_do:
         jobmon.run_parallel(
             runner="putask classify",
             task_name="kernel-block",
-            node_args={"block-key": keys},
+            node_args={"block-key": to_do},
             task_args={"version": version, "output-dir": str(data.root)},
             task_resources=TASK_RESOURCES,
             concurrency_limit=CONCURRENCY_LIMIT,
             max_attempts=1,
             log_root=data.root / "logs" / "classify",
         )
+        if failed := [key for key in to_do if not is_done(root, key)]:
+            msg = (
+                f"{len(failed)} blocks failed, such as {', '.join(failed[:3])}. "
+                f"Fix the cause and run `purun classify resume {version}`."
+            )
+            raise RuntimeError(msg)
     else:
-        for key in keys:
+        for key in to_do:
             run_block(data, version, key)
     checks = reduce(root, keys)
     manifest = {
@@ -304,6 +325,10 @@ def run(
         "tabulations": checks,
     }
     (root / "manifest.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False))
+
+
+def is_done(root: Path, block_key: str) -> bool:
+    return block_path(root, block_key).with_suffix(".yaml").exists()
 
 
 @click.command()
