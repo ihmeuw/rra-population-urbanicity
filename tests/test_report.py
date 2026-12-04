@@ -10,7 +10,12 @@ from rra_population_urbanicity.cli import purun
 from rra_population_urbanicity.cut import cuts
 from rra_population_urbanicity.data import UrbanicityData
 
-POPULACE, KERNEL, BASELINE, GHS_POP = "2026_01_01.001", "2026_01_01.002", "2026_01_01.003", "2026_01_01.004"
+POPULACE, KERNEL, BASELINE, GHS_POP = (
+    "2026_01_01.001",
+    "2026_01_01.002",
+    "2026_01_01.003",
+    "2026_01_01.004",
+)
 CUT = "national_definitions"
 TP = "2025q1"
 
@@ -62,14 +67,20 @@ def census(urban: float) -> dict[str, Any]:
 def build(root: Path) -> UrbanicityData:
     """Every summary the report reads, for four classifications and a cut."""
     data = UrbanicityData(root)
-    validation = {v: data.classification_root(v) / "validation" for v in (POPULACE, KERNEL, BASELINE, GHS_POP)}
+    validation = {
+        v: data.classification_root(v) / "validation"
+        for v in (POPULACE, KERNEL, BASELINE, GHS_POP)
+    }
     cut_validation = cuts.cut_root(data, POPULACE, CUT) / "validation"
     write(
         validation[BASELINE] / "ghs_smod_reproduction" / "wup_r2025a" / "summary.yaml",
         {
             "time_points": {
                 TP: {
-                    "populated_or_land": {"agreement": 0.99912, "population_agreement": 0.99919},
+                    "populated_or_land": {
+                        "agreement": 0.99912,
+                        "population_agreement": 0.99919,
+                    },
                     "urban_centres": {"ours": 12078, "reference": 12032},
                 }
             }
@@ -87,7 +98,11 @@ def build(root: Path) -> UrbanicityData:
                     "ratio": {"median": 0.95, "share_close": 0.49},
                 },
             )
-    for directory, urban in [(validation[POPULACE], 0.795), (validation[KERNEL], 0.862), (cut_validation, 0.578)]:
+    for directory, urban in [
+        (validation[POPULACE], 0.795),
+        (validation[KERNEL], 0.862),
+        (cut_validation, 0.578),
+    ]:
         write(directory / "national_definition_gap" / "summary.yaml", national(urban))
         write(directory / "us_census" / "summary.yaml", census(urban))
     scheme.DEGURBA_L2.to_yaml(data.classification_root(POPULACE) / "scheme.yaml")
@@ -107,7 +122,10 @@ def build(root: Path) -> UrbanicityData:
     ).to_parquet(cuts.cut_root(data, POPULACE, CUT) / f"countries_{TP}.parquet")
     panels = validation[POPULACE] / "aoi_panels" / TP
     for area in ("zinder", "my_box", "west_seattle"):
-        write(panels / f"{area}.yaml", {"urban_share_of_people": {"DEGURBA, default": 0.99}})
+        write(
+            panels / f"{area}.yaml",
+            {"urban_share_of_people": {"DEGURBA, default": 0.99}},
+        )
         (panels / f"{area}.png").write_bytes(b"png")
     return data
 
@@ -131,15 +149,21 @@ def test_the_report_lays_out_every_summary(tmp_path: Path) -> None:
         ],
     )
     assert result.exit_code == 0, result.output
-    text = (data.classification_root(POPULACE) / "validation" / "report" / "report.md").read_text()
+    text = (
+        data.classification_root(POPULACE) / "validation" / "report" / "report.md"
+    ).read_text()
     assert "| 2025q1 | 99.912% | 99.919% | 12,078 / 12,032 |" in text
+    assert "|---|---:|---:|---:|" in text  # the time point is text
     assert "| Populace | 4.41 | 4.46 | 42.6% / 36.0% / 20.0% |" in text
     assert "Populace's largest gaps, in points: BLR -39.7." in text
     assert "| DEGURBA, calibrated cut | 57.8% | 57.7% | 12.8 | 126 |" in text
     assert "| Populace | WUP 2025's | 8,793 of 11,422 | 8,047 | 0.95 | 49% |" in text
     assert "| Kernel, default cut | 86.2% | 80.0% | 5.9 | 81% |" in text
     assert "Countries: 2 calibrated, 1 all urban." in text
-    assert "| IND | 1,400.0 | 35.5% | 35.5% | Urban centre | 1,409 | 1,517 / 247 | 4.71 |" in text
+    assert (
+        "| IND | 1,400.0 | 35.5% | 35.5% | Urban centre | 1,409 | 1,517 / 247 | 4.71 |"
+        in text
+    )
     assert "| SGP | 6.0 | 100.0% | 100.0% | - | - | 0 / 0 | 0.00 |" in text
     # Areas follow the panels' own order, then the others.
     figures = [line for line in text.splitlines() if line.startswith("![")]
@@ -152,7 +176,11 @@ def test_the_report_lays_out_every_summary(tmp_path: Path) -> None:
 
 def test_missing_summaries_are_said_to_be_missing(tmp_path: Path) -> None:
     data = UrbanicityData(tmp_path)
-    result = CliRunner().invoke(purun, ["validate", "report", POPULACE, "-o", str(data.root)])
+    result = CliRunner().invoke(
+        purun, ["validate", "report", POPULACE, "-o", str(data.root)]
+    )
     assert result.exit_code == 0, result.output
-    text = (data.classification_root(POPULACE) / "validation" / "report" / "report.md").read_text()
+    text = (
+        data.classification_root(POPULACE) / "validation" / "report" / "report.md"
+    ).read_text()
     assert text.count("_Not run: no stored summary._") == 7

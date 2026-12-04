@@ -17,6 +17,7 @@ are referenced where `validate aoi-panels` wrote them, beside it.
 """
 
 import datetime
+import re
 from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Any
@@ -38,6 +39,8 @@ LARGEST = 5
 TOP_COUNTRIES = 30
 MILLION = 1e6
 NOT_RUN = "_Not run: no stored summary._"
+# A cell of figures: digits with their separators, signs and units.
+NUMERIC = re.compile(r"^[\d,.%+\-/ ]+$")
 
 type Lines = list[str]
 
@@ -50,9 +53,11 @@ def load(path: Path) -> dict[str, Any] | None:
 
 
 def table(header: list[str], rows: list[list[str]]) -> Lines:
+    """A Markdown table, its columns of figures aligned right."""
+    figures = [all(NUMERIC.match(row[i]) for row in rows) for i in range(len(header))]
     lines = [
         "| " + " | ".join(header) + " |",
-        "|" + "|".join("---" for _ in header) + "|",
+        "|" + "|".join("---:" if f else "---" for f in figures) + "|",
     ]
     lines += ["| " + " | ".join(row) + " |" for row in rows]
     return [*lines, ""]
@@ -119,7 +124,14 @@ class Report:
     def wup_grid(self) -> Lines:
         lines = ["## 1. Our rules on WUP's own population grid", ""]
         summary = (
-            load(self.validation(self.wup_baseline, "ghs_smod_reproduction", "wup_r2025a", "summary.yaml"))
+            load(
+                self.validation(
+                    self.wup_baseline,
+                    "ghs_smod_reproduction",
+                    "wup_r2025a",
+                    "summary.yaml",
+                )
+            )
             if self.wup_baseline
             else None
         )
@@ -144,7 +156,12 @@ class Report:
                 ]
             )
         return lines + table(
-            ["Time point", "Cells that agree", "People in agreeing cells", "Urban centres, ours / GHSL's"],
+            [
+                "Time point",
+                "Cells that agree",
+                "People in agreeing cells",
+                "Urban centres, ours / GHSL's",
+            ],
             rows,
         )
 
@@ -179,7 +196,12 @@ class Report:
             "",
         ]
         lines += table(
-            ["Classification", "Against WUP's table", "Against GHSL's classes", "City / town / rural"],
+            [
+                "Classification",
+                "Against WUP's table",
+                "Against GHSL's classes",
+                "City / town / rural",
+            ],
             rows,
         )
         largest = main["gaps_by_country"]["city"]["ours_vs_wup"]["largest"]
@@ -197,7 +219,11 @@ class Report:
         for label, version, cut in runs:
             if not version:
                 continue
-            summary = load(self.validation(version, "national_definition_gap", "summary.yaml", cut=cut))
+            summary = load(
+                self.validation(
+                    version, "national_definition_gap", "summary.yaml", cut=cut
+                )
+            )
             result = (summary or {}).get("time_points", {}).get(self.time_point)
             if result is None:
                 continue
@@ -219,7 +245,13 @@ class Report:
             "",
         ]
         return lines + table(
-            ["Cut", "World, urban", "National definitions", "Median gap, points", "Countries"],
+            [
+                "Cut",
+                "World, urban",
+                "National definitions",
+                "Median gap, points",
+                "Countries",
+            ],
             rows,
         )
 
@@ -228,7 +260,9 @@ class Report:
         rows = []
         for label, version in self.compared():
             for reference, name in REFERENCES.items():
-                summary = load(self.validation(version, "settlements", reference, "summary.yaml"))
+                summary = load(
+                    self.validation(version, "settlements", reference, "summary.yaml")
+                )
                 if summary is None:
                     continue
                 ratio = summary["ratio"]
@@ -251,7 +285,14 @@ class Report:
             "",
         ]
         return lines + table(
-            ["Classification", "Reference centres", "Matched", "Mutual", "Median ratio", "Within 25%"],
+            [
+                "Classification",
+                "Reference centres",
+                "Matched",
+                "Mutual",
+                "Median ratio",
+                "Within 25%",
+            ],
             rows,
         )
 
@@ -266,7 +307,9 @@ class Report:
         for label, version, cut in runs:
             if not version:
                 continue
-            summary = load(self.validation(version, "us_census", "summary.yaml", cut=cut))
+            summary = load(
+                self.validation(version, "us_census", "summary.yaml", cut=cut)
+            )
             if summary is None:
                 continue
             national = summary["national_urban_share"]
@@ -294,13 +337,21 @@ class Report:
 
     def calibrated(self) -> Lines:
         lines = ["## 6. The calibrated cut, by country", ""]
-        path = cuts.cut_root(self.data, self.version, self.cut) / f"countries_{self.time_point}.parquet"
+        path = (
+            cuts.cut_root(self.data, self.version, self.cut)
+            / f"countries_{self.time_point}.parquet"
+        )
         if not path.exists():
             return [*lines, NOT_RUN, ""]
         countries = pd.read_parquet(path)
-        scheme = ClassScheme.from_yaml(self.data.classification_root(self.version) / "scheme.yaml")
+        scheme = ClassScheme.from_yaml(
+            self.data.classification_root(self.version) / "scheme.yaml"
+        )
         labels = {c.code: c.label for c in scheme.classes}
-        statuses = ", ".join(f"{n} {s.replace('_', ' ')}" for s, n in countries["status"].value_counts().items())
+        statuses = ", ".join(
+            f"{n} {s.replace('_', ' ')}"
+            for s, n in countries["status"].value_counts().items()
+        )
         solved = countries[countries["status"].isin(["calibrated", "short"])]
         gap = ((solved["urban_share"] - solved["target"]).abs() * 100).median()
         lines += [
@@ -309,9 +360,19 @@ class Report:
             "",
         ]
         rows = []
-        for row in countries.sort_values("population", ascending=False).head(TOP_COUNTRIES).itertuples():
-            split = labels.get(int(row.split_class)) if pd.notna(row.split_class) else "-"
-            threshold = f"{row.threshold:,.0f}" if pd.notna(row.threshold) and row.threshold != float("inf") else "-"
+        for row in (
+            countries.sort_values("population", ascending=False)
+            .head(TOP_COUNTRIES)
+            .itertuples()
+        ):
+            split = (
+                labels.get(int(row.split_class)) if pd.notna(row.split_class) else "-"
+            )
+            threshold = (
+                f"{row.threshold:,.0f}"
+                if pd.notna(row.threshold) and row.threshold != float("inf")
+                else "-"
+            )
             rows.append(
                 [
                     str(row.iso3),
@@ -344,7 +405,10 @@ class Report:
         order = list(AREAS)
         figures = sorted(
             panels.glob("*.png"),
-            key=lambda f: (order.index(f.stem) if f.stem in order else len(order), f.stem),
+            key=lambda f: (
+                order.index(f.stem) if f.stem in order else len(order),
+                f.stem,
+            ),
         )
         if not figures:
             return [*lines, NOT_RUN, ""]
@@ -353,7 +417,12 @@ class Report:
             shares = stats.get("urban_share_of_people", {})
             line = ", ".join(f"{k} {pct(v)}" for k, v in shares.items())
             relative = Path("..") / figure.relative_to(out_dir.parent)
-            lines += [f"![{figure.stem}]({relative.as_posix()})", "", f"Urban, share of people: {line}.", ""]
+            lines += [
+                f"![{figure.stem}]({relative.as_posix()})",
+                "",
+                f"Urban, share of people: {line}.",
+                "",
+            ]
         return lines
 
     def write(self) -> Path:
