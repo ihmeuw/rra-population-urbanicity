@@ -58,7 +58,9 @@ def densities(window: Window) -> Float32Array:
     layers = []
     for parent in PARENTS:
         names = (
-            [parent] if parent == "unknown" else [f"{parent}_{s}" for s in LABEL_SOURCES]
+            [parent]
+            if parent == "unknown"
+            else [f"{parent}_{s}" for s in LABEL_SOURCES]
         )
         total = np.zeros((int(window.height), int(window.width)), dtype=np.float32)
         for name in names:
